@@ -1,0 +1,76 @@
+name: Build Unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+concurrency:
+  group: build-ipa
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Create project.yml
+        run: |
+          cat << 'EOF' > project.yml
+          name: ZyxelController
+          options:
+            bundleIdPrefix: com.hakami
+          targets:
+            ZyxelController:
+              type: application
+              platform: iOS
+              deploymentTarget: "16.0"
+              sources:
+                - ZyxelController
+              info:
+                path: ZyxelController/Info.plist
+                properties:
+                  CFBundleDisplayName: "Zyxel 5G"
+                  UILaunchScreen: {}
+                  NSAppTransportSecurity:
+                    NSAllowsArbitraryLoads: true
+                    NSAllowsLocalNetworking: true
+                  NSLocalNetworkUsageDescription: "يحتاج التطبيق للوصول إلى الشبكة المحلية للاتصال براوتر Zyxel NR5103EV2 والتحكم بالترددات."
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.hakami.zyxelcontroller
+                  CODE_SIGNING_ALLOWED: NO
+                  CODE_SIGNING_REQUIRED: NO
+                  CODE_SIGN_IDENTITY: ""
+          EOF
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build Unsigned App
+        run: |
+          xcodebuild -project ZyxelController.xcodeproj \
+            -scheme ZyxelController \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/ZyxelController.app Payload/
+          zip -r ZyxelController_Unsigned.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZyxelController_Unsigned_IPA
+          path: ZyxelController_Unsigned.ipa
